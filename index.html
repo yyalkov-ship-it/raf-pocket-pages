@@ -1,0 +1,52 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;worker-src 'self' blob:;connect-src 'self' blob:;style-src 'unsafe-inline';form-action 'none';base-uri 'self'">
+<title>Фото</title><body><h2>Фото</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
+<script type=module>
+const root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
+async function start(){
+ await sw.register('sw.js',{scope:'./'})
+ await sw.ready
+ if(!crossOriginIsolated||!sw.controller){
+ if(sessionStorage.rafRetry)throw Error('Не удалось включить изоляцию. Открой в Safari заново.')
+ sessionStorage.rafRetry=1;location.reload();return
+ }
+ sessionStorage.removeItem('rafRetry')
+ const channel=new MessageChannel()
+ const client=new Promise(r=>channel.port1.onmessage=e=>r(e.data))
+ sw.controller.postMessage('id',[channel.port2])
+ const id=await client,token=crypto.randomUUID()
+ enter.disabled=false;msg.textContent=''
+ document.querySelector('#login').onsubmit=async e=>{
+ e.preventDefault();enter.disabled=true;delete msg.dataset.bad;msg.textContent='Проверка…'
+ try{
+ const input=document.querySelector('#pass')
+ const seed=await crypto.subtle.importKey('raw',enc.encode(input.value),'PBKDF2',false,['deriveKey'])
+ input.value=''
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:Uint8Array.from(atob('MzAXfObcwQz7uvzBtrTYHw=='),c=>c.charCodeAt(0)),iterations:600000,hash:'SHA-256'},seed,{name:'AES-GCM',length:256},false,['decrypt'])
+ async function part(path){
+ const r=await fetch(new URL(path,root))
+ if(!r.ok)throw Error('HTTP '+r.status)
+ const data=new Uint8Array(await r.arrayBuffer())
+ return crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:enc.encode(path)},key,data.subarray(12))
+ }
+ const map=JSON.parse(new TextDecoder().decode(await part('16.bin')))
+ async function get(name){
+ const chunks=[]
+ for(const path of map[name])chunks.push(new Blob([await part(path)]))
+ return new Blob(chunks,{type:name.endsWith('.wasm')?'application/wasm':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':'application/octet-stream'})
+ }
+ const html=await (await get('index.html')).text()
+ sw.onmessage=async e=>{
+ const {name,token:t}=e.data
+ if(t!==token||!Object.hasOwn(map,name)||name==='index.html')return e.ports[0]?.postMessage(null)
+ try{e.ports[0].postMessage(await get(name))}catch{e.ports[0].postMessage(null)}
+ }
+ const base=document.createElement('base');base.href=new URL('v/'+id+'/'+token+'/',root);document.head.append(base)
+ const doc=new DOMParser().parseFromString(html,'text/html'),script=document.createElement('script')
+ script.type='module';script.textContent=doc.querySelector('script').textContent;doc.querySelector('script').remove()
+ document.body.replaceChildren(...doc.body.childNodes,script)
+ }catch(err){msg.textContent=err.name==='OperationError'?'Неверный пароль или повреждена сборка':err.message;msg.dataset.bad='1';enter.disabled=false}
+ }
+}
+start().catch(e=>msg.textContent=e.message)
+</script></body></html>
