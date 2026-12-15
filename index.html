@@ -2,7 +2,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;worker-src 'self' blob:;connect-src 'self' blob:;style-src 'unsafe-inline';form-action 'none';base-uri 'self'">
 <title>Фото</title><body><h2>Фото</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
 <script type=module>
-const root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
+const salt='MzAXfObcwQz7uvzBtrTYHw==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
 async function start(){
  await sw.register('sw.js',{scope:'./'})
  await sw.ready
@@ -22,14 +22,20 @@ async function start(){
  const input=document.querySelector('#pass')
  const seed=await crypto.subtle.importKey('raw',enc.encode(input.value),'PBKDF2',false,['deriveKey'])
  input.value=''
- const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:Uint8Array.from(atob('MzAXfObcwQz7uvzBtrTYHw=='),c=>c.charCodeAt(0)),iterations:600000,hash:'SHA-256'},seed,{name:'AES-GCM',length:256},false,['decrypt'])
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:Uint8Array.from(atob(salt),c=>c.charCodeAt(0)),iterations:600000,hash:'SHA-256'},seed,{name:'AES-GCM',length:256},false,['decrypt'])
+ const store=await caches.open(cacheName).catch(()=>null)
  async function part(path){
- const r=await fetch(new URL(path,root))
+ // Cache ciphertext only, after it has been authenticated; the salt names the build.
+ const url=new URL(path,root),hit=await store?.match(url).catch(()=>null)
+ const r=hit||await fetch(url,{cache:'no-cache'})
  if(!r.ok)throw Error('HTTP '+r.status)
  const data=new Uint8Array(await r.arrayBuffer())
- return crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:enc.encode(path)},key,data.subarray(12))
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:enc.encode(path)},key,data.subarray(12))
+ if(!hit)await store?.put(url,new Response(data)).catch(()=>{})
+ return plain
  }
  const map=JSON.parse(new TextDecoder().decode(await part('16.bin')))
+ for(const k of await caches.keys().catch(()=>[]))if(k.startsWith('raf-parts-')&&k!==cacheName)await caches.delete(k).catch(()=>{})
  async function get(name){
  const chunks=[]
  for(const path of map[name])chunks.push(new Blob([await part(path)]))
