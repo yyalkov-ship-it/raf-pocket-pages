@@ -40,7 +40,7 @@ async function start(){
  if(!hit)await store?.put(url,new Response(data)).catch(()=>{})
  return plain
  }
- const map=JSON.parse(new TextDecoder().decode(await part('64.bin')))
+ const map=JSON.parse(new TextDecoder().decode(await part('67.bin')))
  for(const k of await caches.keys().catch(()=>[]))if(k.startsWith('raf-parts-')&&k!==cacheName)await caches.delete(k).catch(()=>{})
  // Abort only when no bytes arrive for STALL ms: a slow link is not an error.
  const STALL=30000,TRIES=8
