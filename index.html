@@ -1,8 +1,8 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;worker-src 'self' blob:;connect-src 'self' blob:;style-src 'unsafe-inline';form-action 'none';base-uri 'self'">
-<title>Фото</title><body><h2>Фото</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
+<title>Фото</title><body><h2>Фото · v2</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
 <script type=module>
-const salt='MzAXfObcwQz7uvzBtrTYHw==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
+const salt='M7DLwuyl3XcC5+g5m18R0A==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
 async function start(){
  await sw.register('sw.js',{scope:'./'})
  await sw.ready
@@ -24,10 +24,10 @@ async function start(){
  input.value=''
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:Uint8Array.from(atob(salt),c=>c.charCodeAt(0)),iterations:600000,hash:'SHA-256'},seed,{name:'AES-GCM',length:256},false,['decrypt'])
  const store=await caches.open(cacheName).catch(()=>null)
- async function part(path){
+ async function part(path,signal,retry=false){
  // Cache ciphertext only, after it has been authenticated; the salt names the build.
- const url=new URL(path,root),hit=await store?.match(url).catch(()=>null)
- const r=hit||await fetch(url,{cache:'no-cache'})
+ const url=new URL(path+'?v=33b0cbc2eca5dd7702e7e8399b5f11d0',root),hit=retry?null:await store?.match(url).catch(()=>null)
+ const r=hit||await fetch(url,{signal,cache:retry?'reload':'no-cache'})
  if(!r.ok)throw Error('HTTP '+r.status)
  const data=new Uint8Array(await r.arrayBuffer())
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:enc.encode(path)},key,data.subarray(12))
@@ -36,16 +36,44 @@ async function start(){
  }
  const map=JSON.parse(new TextDecoder().decode(await part('16.bin')))
  for(const k of await caches.keys().catch(()=>[]))if(k.startsWith('raf-parts-')&&k!==cacheName)await caches.delete(k).catch(()=>{})
+ async function checked(path,label,signal,report=()=>{}){
+ for(let attempt=1;attempt<=3;attempt++){
+ const c=new AbortController(),cancel=()=>c.abort()
+ if(signal?.aborted)throw Error('Отменено')
+ signal?.addEventListener('abort',cancel)
+ const timer=setTimeout(cancel,90000)
+ try{return await part(path,c.signal,attempt>1)}
+ catch(e){
+ if(signal?.aborted)throw Error('Отменено')
+ const reason=e.name==='OperationError'?'не прошла проверка целостности':c.signal.aborted?'тайм-аут 90 с':e.message
+ const detail=label+' · '+path+' · '+reason+' · попытка '+attempt+'/3'
+ if(attempt===3)throw Error(detail)
+ report(detail);await new Promise(r=>setTimeout(r,700*attempt))
+ }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
+ }
+ }
+ window.loadRAFModel=async(mark,log,signal)=>{
+ const paths=map['naf.onnx'],bytes=new Uint8Array(117006081)
+ let offset=0
+ for(const [i,path] of paths.entries()){
+ const label='NAFNet · часть '+(i+1)+'/'+paths.length
+ mark(label)
+ const chunk=await checked(path,label,signal,log)
+ bytes.set(new Uint8Array(chunk),offset);offset+=chunk.byteLength
+ }
+ if(offset!==bytes.length)throw Error('Неверный размер NAFNet')
+ return bytes
+ }
  async function get(name){
  const chunks=[]
- for(const path of map[name])chunks.push(new Blob([await part(path)]))
+ for(const path of map[name])chunks.push(new Blob([await checked(path,name)]))
  return new Blob(chunks,{type:name.endsWith('.wasm')?'application/wasm':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':'application/octet-stream'})
  }
  const html=await (await get('index.html')).text()
  sw.onmessage=async e=>{
  const {name,token:t}=e.data
  if(t!==token||!Object.hasOwn(map,name)||name==='index.html')return e.ports[0]?.postMessage(null)
- try{e.ports[0].postMessage(await get(name))}catch{e.ports[0].postMessage(null)}
+ try{e.ports[0].postMessage(await get(name))}catch(err){window.rafAssetError=err.message;e.ports[0].postMessage(null)}
  }
  const base=document.createElement('base');base.href=new URL('v/'+id+'/'+token+'/',root);document.head.append(base)
  const doc=new DOMParser().parseFromString(html,'text/html'),script=document.createElement('script')
