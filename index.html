@@ -1,8 +1,8 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;worker-src 'self' blob:;connect-src 'self' blob:;style-src 'unsafe-inline';form-action 'none';base-uri 'self'">
-<title>Фото</title><body><h2>Фото · v3</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
+<title>Фото</title><body><h2>Фото · v4.1</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
 <script type=module>
-const salt='7l5kzpuOVdi6oCjYhjqfCA==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
+const salt='qST2dV38JTWfRtb3qOK0ZQ==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
 async function start(){
  await sw.register('sw.js',{scope:'./'})
  await sw.ready
@@ -24,33 +24,54 @@ async function start(){
  input.value=''
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:Uint8Array.from(atob(salt),c=>c.charCodeAt(0)),iterations:600000,hash:'SHA-256'},seed,{name:'AES-GCM',length:256},false,['decrypt'])
  const store=await caches.open(cacheName).catch(()=>null)
- async function part(path,signal,retry=false){
+ async function part(path,signal,retry=false,alive=()=>{}){
  // Cache ciphertext only, after it has been authenticated; the salt names the build.
- const url=new URL(path+'?v=ee5e64ce9b8e55d8baa028d8863a9f08',root),hit=retry?null:await store?.match(url).catch(()=>null)
+ const url=new URL(path+'?v=a924f6755dfc25359f46d6f7a8e2b465',root),hit=retry?null:await store?.match(url).catch(()=>null)
  const r=hit||await fetch(url,{signal,cache:retry?'reload':'no-cache'})
  if(!r.ok)throw Error('HTTP '+r.status)
- const data=new Uint8Array(await r.arrayBuffer())
+ let data
+ if(hit)data=new Uint8Array(await r.arrayBuffer())
+ else{
+ const reader=r.body.getReader(),got=[];let size=0
+ for(;;){const {done,value}=await reader.read();if(done)break;got.push(value);size+=value.length;alive(size)}
+ data=new Uint8Array(size);let o=0;for(const g of got){data.set(g,o);o+=g.length}
+ }
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:enc.encode(path)},key,data.subarray(12))
  if(!hit)await store?.put(url,new Response(data)).catch(()=>{})
  return plain
  }
- const map=JSON.parse(new TextDecoder().decode(await part('14.bin')))
+ const map=JSON.parse(new TextDecoder().decode(await part('54.bin')))
  for(const k of await caches.keys().catch(()=>[]))if(k.startsWith('raf-parts-')&&k!==cacheName)await caches.delete(k).catch(()=>{})
+ // Abort only when no bytes arrive for STALL ms: a slow link is not an error.
+ const STALL=30000,TRIES=8
  async function checked(path,label,signal,report=()=>{}){
- for(let attempt=1;attempt<=3;attempt++){
+ for(let attempt=1;attempt<=TRIES;attempt++){
  const c=new AbortController(),cancel=()=>c.abort()
  if(signal?.aborted)throw Error('Отменено')
  signal?.addEventListener('abort',cancel)
- const timer=setTimeout(cancel,90000)
- try{return await part(path,c.signal,attempt>1)}
+ let size=0,timer=setTimeout(cancel,STALL)
+ try{return await part(path,c.signal,attempt>1,n=>{size=n;clearTimeout(timer);timer=setTimeout(cancel,STALL)})}
  catch(e){
  if(signal?.aborted)throw Error('Отменено')
- const reason=e.name==='OperationError'?'не прошла проверка целостности':c.signal.aborted?'тайм-аут 90 с':e.message
- const detail=label+' · '+path+' · '+reason+' · попытка '+attempt+'/3'
- if(attempt===3)throw Error(detail)
- report(detail);await new Promise(r=>setTimeout(r,700*attempt))
+ const reason=e.name==='OperationError'?'не прошла проверка целостности':c.signal.aborted?'нет данных '+STALL/1000+' с':e.message
+ const detail=label+' · '+path+' · '+reason+' · получено '+Math.round(size/1024)+' КБ · попытка '+attempt+'/'+TRIES
+ if(attempt===TRIES)throw Error(detail)
+ report(detail);await new Promise(r=>setTimeout(r,Math.min(1000*attempt,5000)))
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
  }
+ }
+ // Put everything into the cache before any heavy work; finished parts are never fetched twice.
+ window.prefetchRAF=async(mark,log,signal)=>{
+ if(!store)return
+ const paths=Object.entries(map).filter(([k])=>k!=='index.html').flatMap(([,v])=>v),start=performance.now()
+ let fresh=0
+ for(const [i,path] of paths.entries()){
+ if(signal.aborted)throw Error('Отменено')
+ if(await store.match(new URL(path+'?v=BUILD_ID',root)).catch(()=>null))continue
+ mark('Загрузка · часть '+(i+1)+' из '+paths.length)
+ fresh+=(await checked(path,'Загрузка',signal,log)).byteLength
+ }
+ if(fresh){const t=(performance.now()-start)/1000;log('Загружено '+(fresh/1e6).toFixed(0)+' МБ за '+t.toFixed(0)+' с ('+(fresh*8/1e6/t).toFixed(1)+' Мбит/с)')}
  }
  window.loadRAFModel=async(mark,log,signal)=>{
  const paths=map['naf.onnx'],bytes=new Uint8Array(58813539)
