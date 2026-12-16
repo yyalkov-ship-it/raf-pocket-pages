@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;worker-src 'self' blob:;connect-src 'self' blob:;style-src 'unsafe-inline';form-action 'none';base-uri 'self'">
-<title>Фото</title><body><h2>Фото · v2</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
+<title>Фото</title><body><h2>Фото · v3</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
 <script type=module>
 const salt='M7DLwuyl3XcC5+g5m18R0A==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
 async function start(){
@@ -26,7 +26,7 @@ async function start(){
  const store=await caches.open(cacheName).catch(()=>null)
  async function part(path,signal,retry=false){
  // Cache ciphertext only, after it has been authenticated; the salt names the build.
- const url=new URL(path+'?v=33b0cbc2eca5dd7702e7e8399b5f11d0',root),hit=retry?null:await store?.match(url).catch(()=>null)
+ const url=new URL(path+'?v=03a1dbea7bd9ed3d700a038f1c045fed',root),hit=retry?null:await store?.match(url).catch(()=>null)
  const r=hit||await fetch(url,{signal,cache:retry?'reload':'no-cache'})
  if(!r.ok)throw Error('HTTP '+r.status)
  const data=new Uint8Array(await r.arrayBuffer())
