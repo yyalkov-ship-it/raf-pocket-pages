@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:;worker-src 'self' blob:;connect-src 'self' blob:;style-src 'unsafe-inline';form-action 'none';base-uri 'self'">
-<title>Фото</title><body><h2>Фото · v4.1</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
+<title>Фото</title><body><h2>Фото · v4.2</h2><form id="login"><input type=password id=pass placeholder="Пароль" autocomplete=current-password required><button id=enter disabled>Войти</button></form><p id=msg>Подготовка…</p><p id=last></p>
 <script type=module>
 const salt='qST2dV38JTWfRtb3qOK0ZQ==',cacheName='raf-parts-'+salt,root=new URL('./',location.href),sw=navigator.serviceWorker,enc=new TextEncoder(),msg=document.querySelector('#msg'),enter=document.querySelector('#enter')
 async function start(){
@@ -40,7 +40,7 @@ async function start(){
  if(!hit)await store?.put(url,new Response(data)).catch(()=>{})
  return plain
  }
- const map=JSON.parse(new TextDecoder().decode(await part('54.bin')))
+ const map=JSON.parse(new TextDecoder().decode(await part('57.bin')))
  for(const k of await caches.keys().catch(()=>[]))if(k.startsWith('raf-parts-')&&k!==cacheName)await caches.delete(k).catch(()=>{})
  // Abort only when no bytes arrive for STALL ms: a slow link is not an error.
  const STALL=30000,TRIES=8
@@ -61,17 +61,17 @@ async function start(){
  }
  }
  // Put everything into the cache before any heavy work; finished parts are never fetched twice.
- window.prefetchRAF=async(mark,log,signal)=>{
+ window.prefetchRAF=async(mark,log,signal,want=()=>true)=>{
  if(!store)return
- const paths=Object.entries(map).filter(([k])=>k!=='index.html').flatMap(([,v])=>v),start=performance.now()
+ const paths=Object.entries(map).filter(([k])=>k!=='index.html'&&want(k)).flatMap(([,v])=>v),start=performance.now()
  let fresh=0
  for(const [i,path] of paths.entries()){
  if(signal.aborted)throw Error('Отменено')
- if(await store.match(new URL(path+'?v=BUILD_ID',root)).catch(()=>null))continue
+ if(await store.match(new URL(path+'?v=a924f6755dfc25359f46d6f7a8e2b465',root)).catch(()=>null))continue
  mark('Загрузка · часть '+(i+1)+' из '+paths.length)
  fresh+=(await checked(path,'Загрузка',signal,log)).byteLength
  }
- if(fresh){const t=(performance.now()-start)/1000;log('Загружено '+(fresh/1e6).toFixed(0)+' МБ за '+t.toFixed(0)+' с ('+(fresh*8/1e6/t).toFixed(1)+' Мбит/с)')}
+ if(fresh){const t=(performance.now()-start)/1000;log('Загружено '+(fresh/1e6).toFixed(1)+' МБ за '+t.toFixed(0)+' с ('+(fresh*8/1e6/t).toFixed(1)+' Мбит/с)')}
  }
  window.loadRAFModel=async(mark,log,signal)=>{
  const paths=map['naf.onnx'],bytes=new Uint8Array(58813539)
